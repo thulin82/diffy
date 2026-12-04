@@ -4,7 +4,7 @@ A private, local browser workspace for comparing text files or clipboard text an
 
 ## Run locally
 
-Install [Node.js](https://nodejs.org/) 22.12+ (or 20.19+), then run these commands from this repository:
+Install [Node.js](https://nodejs.org/) 22.13+ (or 20.19+), then run these commands from this repository:
 
 ```powershell
 npm install
@@ -68,6 +68,7 @@ Binary/image comparison, three-way merging, legacy text encodings, directory com
 ## Tests
 
 ```powershell
+npm run lint
 npm test
 npx playwright install chromium
 npm run test:e2e

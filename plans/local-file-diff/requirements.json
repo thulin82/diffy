@@ -1,0 +1,152 @@
+{
+  "source": "brief",
+  "note": "Drafted from the user's brief and scope decisions; extended with the user's approved visual-plan reviews and explicit clipboard-input request on 2026-11-09. The revised BR-11 two-button design was approved and implemented on 2026-11-09. PWA installation is a later-release requirement.",
+  "additional_briefs": [
+    {
+      "date": "2026-11-09",
+      "requirement": "BR-11",
+      "brief": "An addition to the input parts. You should also be able to copy in whatever you have in your clipboard to both LEFT and RIGHT panel. Treat this as a new requirment and update the plan",
+      "review_feedback": "Let's make this into two buttons, one with the current functionality (it opens a text box) which is called \"Edit text\" where you can copy/paste and exit the text as you want. And one new button that doesn't open a text box and just takes whatever you have in your clipboard without opening a separate text box. Tha latter functionality can keep the button name \"Paste text into Left/Right\" This of course goes for both left and right panel"
+    }
+  ],
+  "brief": "Using the reqplan skill, plan and implement a diff tool that can be used to diff (and merge) different files locally on my computer, there should be both the possibility to drag-and-drop files, and load them via an \"open\" dialogue",
+  "confirmed": true,
+  "decisions": [
+    "Browser-based app running locally.",
+    "Two-file comparison: choose changes from either side into an editable result.",
+    "Text files such as source code, JSON, Markdown, logs, and CSV.",
+    "Accepted initial limits: 5 MiB and 50,000 lines per source.",
+    "Accepted separate guided and manual merge modes."
+  ],
+  "requirements": [
+    {
+      "id": "BR-1",
+      "title": "Local, private browser app",
+      "statement": "The tool must run in a browser on the user's computer and process file contents locally without uploading them or requiring an account.",
+      "normative_strength": "must",
+      "verification_note": "Run the documented local command, compare files, and inspect network traffic: file contents must remain in the browser.",
+      "acceptance_criteria": [
+        { "id": "BR-1-A", "text": "A documented command starts the app on localhost." },
+        { "id": "BR-1-B", "text": "Comparison, editing, and export do not upload file contents or use a remote API." }
+      ]
+    },
+    {
+      "id": "BR-2",
+      "title": "Open or drop either file",
+      "statement": "The user must be able to load a left file and a right file independently through an Open file dialog or by dragging a file into its pane.",
+      "normative_strength": "must",
+      "verification_note": "Load the left file with its Open button and the right file by dropping it; then repeat using the opposite methods.",
+      "acceptance_criteria": [
+        { "id": "BR-2-A", "text": "Each pane has an Open button that launches the operating system's file-selection dialog." },
+        { "id": "BR-2-B", "text": "Dropping a file onto either pane loads that file without navigating away from the app." },
+        { "id": "BR-2-C", "text": "Each loaded pane shows the correct filename and contents; canceling a dialog leaves the current file unchanged." }
+      ]
+    },
+    {
+      "id": "BR-3",
+      "title": "Readable two-file comparison",
+      "statement": "The tool must compare two text files side by side and make added, removed, and changed content easy to locate.",
+      "normative_strength": "must",
+      "verification_note": "Compare fixtures containing additions, deletions, replacements, empty files, and identical files. Check line numbers, highlighting, and difference navigation.",
+      "acceptance_criteria": [
+        { "id": "BR-3-A", "text": "Side-by-side panes show line numbers and distinguish additions, deletions, and replacements." },
+        { "id": "BR-3-B", "text": "The app shows the number of differences and provides previous/next difference navigation." },
+        { "id": "BR-3-C", "text": "Identical files and empty files have explicit, correct states rather than an error or fabricated difference." }
+      ]
+    },
+    {
+      "id": "BR-4",
+      "title": "Choose changes and edit the result",
+      "statement": "The user must be able to choose either version of each difference and manually edit the resulting merged text.",
+      "normative_strength": "must",
+      "verification_note": "Choose left and right versions of multiple difference blocks, verify the output, then type a manual correction and verify it survives export.",
+      "acceptance_criteria": [
+        { "id": "BR-4-A", "text": "Each difference offers Use left and Use right actions that change only that block in the merged result." },
+        { "id": "BR-4-B", "text": "The complete merged result is editable and manual edits are not silently discarded by merge actions." },
+        { "id": "BR-4-C", "text": "Changing source files or resetting the merge requires confirmation when the merged result contains unsaved changes." }
+      ]
+    },
+    {
+      "id": "BR-5",
+      "title": "Export safely to a separate file",
+      "statement": "The user must be able to save the merged text as a separate local file while leaving the source files untouched.",
+      "normative_strength": "must",
+      "verification_note": "Save a merged result and reopen it for byte/content verification. Confirm both original files are unchanged and canceled exports preserve unsaved state.",
+      "acceptance_criteria": [
+        { "id": "BR-5-A", "text": "The user can name and download the merged output as a new local file." },
+        { "id": "BR-5-B", "text": "The app does not overwrite either original file." },
+        { "id": "BR-5-C", "text": "Export preserves the selected line-ending format, UTF-8 BOM choice, and whether the result ends in a newline." }
+      ]
+    },
+    {
+      "id": "BR-6",
+      "title": "Explicit text-file and failure handling",
+      "statement": "The first version must support UTF-8 text files and clearly reject unsupported encodings, binary files, and inputs beyond its documented limits without losing the current comparison.",
+      "normative_strength": "must",
+      "verification_note": "Load invalid UTF-8, binary, oversized, and unreadable inputs after a valid comparison; check that an actionable error appears and the comparison remains intact.",
+      "acceptance_criteria": [
+        { "id": "BR-6-A", "text": "UTF-8 text with or without a BOM and with LF or CRLF line endings can be loaded and compared." },
+        { "id": "BR-6-B", "text": "Invalid, unreadable, or unsupported files produce a visible explanation rather than corrupted text or silent failure." },
+        { "id": "BR-6-C", "text": "Oversized files and comparisons that exceed a time budget produce a visible explanation and leave the app responsive." }
+      ]
+    },
+    {
+      "id": "BR-7",
+      "title": "Prominent difference highlighting",
+      "statement": "Differing lines must be highlighted more prominently than plain plus/minus text.",
+      "normative_strength": "must",
+      "verification_note": "Inspect additions, deletions, and replacements: only changed line numbers receive red/green labels, with no marker column. Verify the active-difference outline, accessible added/removed descriptions, and unchanged file-text capitalization in both original and temporary JSON comparisons.",
+      "acceptance_criteria": [
+        { "id": "BR-7-A", "text": "Removed lines have red line-number labels and added lines have green line-number labels; replacements label both sides. There is no separate marker column." },
+        { "id": "BR-7-B", "text": "The active difference has an additional outline distinct from other changed rows; accessible line-number descriptions identify added/removed status without relying solely on color." },
+        { "id": "BR-7-C", "text": "Highlight styling preserves the original capitalization of file text and does not insert difference markers into file contents, including in the temporary JSON preview." }
+      ]
+    },
+    {
+      "id": "BR-8",
+      "title": "Merged-result metadata",
+      "statement": "The merged-result view must display file encoding, line breaks, and number of lines.",
+      "normative_strength": "must",
+      "verification_note": "Change merge choices, manually add or remove lines, and change export encoding settings. Verify result metadata reflects the current output, not stale source metadata.",
+      "acceptance_criteria": [
+        { "id": "BR-8-A", "text": "Both guided and manual result views show UTF-8 encoding, BOM status, output line-ending format, and current line count." },
+        { "id": "BR-8-B", "text": "Metadata updates after merge choices, manual edits, and output-setting changes; an empty result has zero lines." }
+      ]
+    },
+    {
+      "id": "BR-9",
+      "title": "Temporary alphabetical JSON comparison",
+      "statement": "The comparison view must offer a temporary JSON format with alphabetically sorted object keys so formatting and key-order differences do not obscure content differences.",
+      "normative_strength": "must",
+      "verification_note": "Compare differently formatted JSON with reordered nested keys, then toggle the preview off. Verify semantic changes remain visible, arrays and values are unchanged, and original sources and merged output are untouched.",
+      "acceptance_criteria": [
+        { "id": "BR-9-A", "text": "A comparison-toolbar action opens a temporary preview of both valid JSON inputs using the same indentation and recursively alphabetized object keys, without reordering arrays." },
+        { "id": "BR-9-B", "text": "The preview is explicitly labeled temporary and read-only; closing it restores the original comparison, merge choices, and manual result without modifying files or export contents." },
+        { "id": "BR-9-C", "text": "Invalid JSON or JSON that cannot be normalized safely produces an explicit error and preserves the existing comparison; the preview has its own difference count and navigation." }
+      ]
+    },
+    {
+      "id": "BR-11",
+      "title": "Edit text or paste directly into either input panel",
+      "statement": "Both LEFT and RIGHT source panels must offer separate Edit text and Paste text into LEFT/RIGHT buttons: Edit text opens an editable text box for typing, copying and pasting; Paste text reads clipboard text directly without opening a text editor.",
+      "normative_strength": "must",
+      "verification_note": "Exercise both buttons on both empty and loaded panels: edit/type/copy/paste then Apply or Cancel; separately read clipboard text directly with no editor. Verify permission-denied/unavailable failures, exact text, file/text interoperability, merge/export, limits, and unsaved-work protection. Input remains plain text, not image or binary clipboard import.",
+      "acceptance_criteria": [
+        { "id": "BR-11-A", "text": "Both empty and loaded LEFT and RIGHT panels offer two distinct buttons. Edit text opens a labeled editable text area initialized from that side's current text (or empty), supporting typing, copying, keyboard/context-menu paste, Apply, and Cancel without clipboard-read permission. Paste text into LEFT/RIGHT reads plain text directly only on that explicit click and loads the chosen side without opening an editor. Browser clipboard permission prompts may occur; denied/unavailable reads show an actionable error, preserve existing work, and suggest Edit text without opening it automatically. No background clipboard reads occur." },
+        { "id": "BR-11-B", "text": "Applying edited or directly pasted text replaces only the selected source and supports text-versus-text and text-versus-file comparison, guided/manual merge, temporary JSON preview, and export. Sources are clearly labeled Left/Right edited text or Left/Right pasted text, with UTF-8 byte size, line-break metadata, and line count; capitalization, whitespace, and final-newline presence are preserved under the existing newline normalization rules." },
+        { "id": "BR-11-C", "text": "Edited and directly pasted sources use the existing 5 MiB UTF-8 / 50,000-line text validation and bounded comparison. Empty text can be applied intentionally in Edit text; a successful direct read returning empty text explicitly reports that nothing was loaded and preserves existing work. Canceling, clipboard-read failure, validation failure, or comparison failure leaves the current sources and merged result unchanged; replacing a source through either action requires confirmation when merged work is unsaved." }
+      ]
+    },
+    {
+      "id": "BR-10",
+      "title": "Installable PWA in a later release",
+      "statement": "In a later release, the browser app must be installable as a Progressive Web App while keeping local file processing private.",
+      "normative_strength": "must",
+      "verification_note": "For the later release, verify installation on supported browsers, standalone launch, and availability of the cached app shell without uploading or caching user file contents.",
+      "acceptance_criteria": [
+        { "id": "BR-10-A", "text": "Supported browsers can install and launch the app in a standalone window using a valid manifest and application icons." },
+        { "id": "BR-10-B", "text": "An offline app shell is available after first load; user file contents are not stored in the service-worker cache." }
+      ]
+    }
+  ]
+}

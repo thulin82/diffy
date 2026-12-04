@@ -1,0 +1,506 @@
+{
+  "title": "Diffy - local text comparison and merge",
+  "review": {
+    "verdict": "approved",
+    "approved_at": "2026-11-09T16:03:54.529+01:00",
+    "reviewed_build": "2026-11-09T15:02:52.515Z",
+    "baseline_approved_at": "2026-11-09T14:27:48.625+01:00",
+    "note": "The revised BR-11 plan is approved without further comments: both panels offer Edit text (editable dialog) and Paste text into LEFT/RIGHT (direct clipboard read without an editor). The original baseline and these additions are implemented. Preserve red/green line-number labels and original text capitalization. PWA installation remains deferred."
+  },
+  "summary": "A private, browser-based workspace for comparing two local UTF-8 text sources and composing a separate merged file. The approved original plan is implemented: Open dialogs, drag-and-drop, red/green line-number labels, guided/manual merging, live output metadata, and temporary sorted JSON comparison.\n\nImplemented BR-11: both empty and loaded LEFT and RIGHT panels have two separate buttons. Edit text opens a side-specific editor initialized with the current source (or empty), for typing, copying, pasting, and free edits before Apply/Cancel. Paste text into LEFT/RIGHT reads plain text directly on click and loads that side without opening an editor. Browser clipboard permission prompts may occur. Failed or unavailable reads show an actionable error and suggest Edit text, never open it automatically. No passive clipboard reads occur.\n\nBoth routes share validation, unsaved-work confirmation, atomic comparison, merge, JSON preview, and export. Images/rich formatting/binary input remain outside scope. This plan's illustrative prototype uses sample data, not real clipboard reads; the running app supports the real actions. The accepted 5 MiB / 50,000-line limits and separate merge modes remain unchanged; PWA installation remains deferred.",
+  "codebase": {
+    "name": "Diffy",
+    "root": "../..",
+    "note": "Grounded in src/components/FileCard.tsx (current picker/drop input), src/App.tsx (source replacement and unsaved-result guards), and the previously implemented comparison/merge modules. Changed items describe the clipboard addition; existing items are implemented baseline context."
+  },
+  "requirements": "./requirements.json",
+  "scope": {
+    "requirements": ["BR-1", "BR-2", "BR-3", "BR-4", "BR-5", "BR-6", "BR-7", "BR-8", "BR-9", "BR-10", "BR-11"],
+    "exclude": [
+      { "id": "BR-10", "reason": "User explicitly requested PWA installation as a later requirement. Manifest, icons, installation UX, and offline app-shell caching are deferred to a later release." }
+    ]
+  },
+  "prototype": { "app_name": "Diffy", "device": "desktop" },
+  "start": "workspace",
+  "nav": [
+    { "label": "Load files", "goto": "workspace" },
+    { "label": "Compare & merge", "goto": "comparison" },
+    { "label": "Edit result", "goto": "manual-result" }
+  ],
+  "synthetic_requirements": [
+    {
+      "id": "SYN-1",
+      "title": "Bounded, responsive comparison",
+      "statement": "Limit each source to 5 MiB and 50,000 lines. Run comparison in a worker with a two-second computation budget and a watchdog; reject inputs beyond these bounds explicitly.",
+      "why": "The brief does not specify file sizes. A documented first-version boundary prevents unbounded work and huge DOM rendering. The user accepted these initial limits in the approved review on 2026-11-09.",
+      "verification_note": "Test just-below, exact, and just-above boundaries; force a comparison timeout and confirm the last successful comparison stays visible.",
+      "acceptance_criteria": [
+        { "id": "SYN-1-A", "text": "Files exceeding either input limit are rejected before replacing the current sources." },
+        { "id": "SYN-1-B", "text": "The worker can time out without locking the main thread, and large accepted comparisons use virtualized rows." }
+      ]
+    },
+    {
+      "id": "SYN-2",
+      "title": "Separate guided merge from free editing",
+      "statement": "Guided mode starts from the left file and applies left/right choices per difference. Entering manual mode allows full-result editing and disables block-choice controls; returning to guided mode requires confirmation before discarding manual edits.",
+      "why": "Arbitrary edits invalidate source-block offsets. Explicit modes preserve edits reliably without misleading hunk actions or fragile position matching. The user accepted separate modes in the approved review on 2026-11-09.",
+      "verification_note": "Make guided choices, enter manual mode, type corrections, and verify choices are disabled. Cancel a return to guided mode and confirm the edits survive.",
+      "acceptance_criteria": [
+        { "id": "SYN-2-A", "text": "Entering manual mode preserves the exact current guided output." },
+        { "id": "SYN-2-B", "text": "Returning to guided mode after manual edits requires confirmation; canceling preserves the manual result." }
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "id": "workspace",
+      "title": "Your files. Your computer.",
+      "change": "changed",
+      "code_ref": "src/components/FileCard.tsx",
+      "description": "Add two separate buttons beside Open on each empty or loaded panel: Edit text opens the selected source's editable draft; Paste text into LEFT/RIGHT reads clipboard text directly without a text box. Both share source validation and replacement protection. File pickers/drop zones stay unchanged. Direct-read errors are visible and suggest the permission-free Edit text route without opening it automatically. The prototype uses sample text and does not request clipboard access.",
+      "satisfies": ["BR-1", "BR-2", "BR-6", "BR-11"],
+      "elements": [
+        { "id": "privacy", "type": "alert", "tone": "info", "text": "100% local. Files stay in this browser tab. No uploads, accounts, or cloud services.", "satisfies": ["BR-1-B"] },
+        { "type": "row", "elements": [
+          { "type": "card", "title": "LEFT - original", "elements": [
+            { "id": "left-drop", "type": "upload", "label": "Drop a text file here", "hint": "UTF-8 text, up to 5 MiB and 50,000 lines.", "satisfies": ["BR-2-B", "BR-6-A", "SYN-1-A"] },
+            { "id": "left-open", "type": "button", "label": "Open left file", "goto": "workspace#one-file", "satisfies": ["BR-2-A"] },
+            { "id": "left-edit", "type": "button", "label": "Edit text", "opens": "paste-left", "change": "new", "satisfies": ["BR-11-A"] },
+            { "id": "left-paste", "type": "button", "label": "Paste text into LEFT", "goto": "workspace#pasted-left", "change": "new", "satisfies": ["BR-11-A", "BR-11-B"] }
+          ] },
+          { "type": "card", "title": "RIGHT - modified", "elements": [
+            { "id": "right-drop", "type": "upload", "label": "Drop a text file here", "hint": "Source code, JSON, Markdown, logs, CSV, and other text.", "satisfies": ["BR-2-B"] },
+            { "id": "right-open", "type": "button", "label": "Open right file", "goto": "comparison", "satisfies": ["BR-2-A"] },
+            { "id": "right-edit", "type": "button", "label": "Edit text", "opens": "paste-right", "change": "new", "satisfies": ["BR-11-A"] },
+            { "id": "right-paste", "type": "button", "label": "Paste text into RIGHT", "goto": "workspace#pasted-right", "change": "new", "satisfies": ["BR-11-A", "BR-11-B"] }
+          ] }
+        ] },
+        { "type": "text", "text": "Open, drop, or paste text into each side to begin. Mix files and pasted text freely. Originals are never modified. This prototype uses sample data.", "change": "changed", "satisfies": ["BR-11-B"] },
+        { "type": "button", "label": "Explore sample comparison", "variant": "secondary", "goto": "comparison" }
+      ],
+      "states": [
+        { "id": "one-file", "label": "One file loaded", "description": "Left: settings.json, UTF-8, LF. Right: no file selected. Choose or drop the right file to compare. Canceling a picker leaves the current selection unchanged.", "satisfies": ["BR-2-C"] },
+        { "id": "loading", "label": "Reading and comparing", "description": "Reading local files and computing differences in a worker. Open controls are temporarily disabled; the last completed comparison remains visible.", "satisfies": ["BR-6-C", "SYN-1-B"] },
+        { "id": "invalid", "label": "Unsupported file", "description": "Cannot open archive.zip: this is not supported UTF-8 text. Select a text file. Your previous comparison has not changed.", "satisfies": ["BR-6-B"] },
+        { "id": "too-large", "label": "File exceeds limits", "description": "Cannot open server.log: files must be at most 5 MiB and 50,000 lines. Split or reduce this file and try again. Your previous comparison has not changed.", "satisfies": ["BR-6-C", "SYN-1-A"] },
+        { "id": "edited-left", "label": "Left edited text applied", "description": "LEFT: Left edited text | UTF-8 | LF | 3 lines. RIGHT is unchanged. With no opposite source, stay in the workspace; otherwise display the recomputed comparison. Applying edited RIGHT text follows the same rule with Right edited text. Both actions remain available.", "satisfies": ["BR-11-A", "BR-11-B"] },
+        { "id": "pasted-left", "label": "Left text pasted", "description": "Direct paste success, without an editor. LEFT: Left pasted text | UTF-8 | LF | 3 lines. RIGHT is unchanged. If RIGHT was already loaded, show the resulting comparison instead. Both Edit text and Paste text buttons remain available.", "satisfies": ["BR-11-A", "BR-11-B"] },
+        { "id": "pasted-right", "label": "Right text pasted", "description": "Direct paste success, without an editor. RIGHT: Right pasted text | UTF-8 | LF | 3 lines. LEFT is unchanged. If LEFT was already loaded, show the resulting comparison instead. Both Edit text and Paste text buttons remain available.", "satisfies": ["BR-11-A", "BR-11-B"] },
+        { "id": "clipboard-error", "label": "Clipboard read denied or unavailable", "elements": [
+          { "type": "alert", "tone": "danger", "text": "Could not read clipboard text. Allow clipboard access if your browser supports it, or use Edit text and paste manually. Nothing was changed; no editor was opened automatically.", "satisfies": ["BR-11-A", "BR-11-C"] },
+          { "type": "button", "label": "Edit text for LEFT", "opens": "paste-left", "satisfies": ["BR-11-A"] },
+          { "type": "button", "label": "Edit text for RIGHT", "opens": "paste-right", "satisfies": ["BR-11-A"] }
+        ] },
+        { "id": "clipboard-empty", "label": "No clipboard text", "description": "No text was returned by the clipboard read (empty clipboard or unsupported content). Nothing was loaded. Copy plain text and try again, or use Edit text to intentionally apply empty text. Existing work is unchanged.", "satisfies": ["BR-11-A", "BR-11-C"] }
+      ]
+    },
+    {
+      "id": "comparison",
+      "title": "Compare & merge",
+      "change": "changed",
+      "code_ref": ["src/App.tsx", "src/components/FileCard.tsx"],
+      "description": "A shared, virtualized side-by-side viewport keeps line alignment and scrolling synchronized. Removed line numbers have red labels and added line numbers have green labels; replacements label both sides. There is no separate marker column or full-row color label. The active block has an additional outline, and accessible line-number descriptions identify added/removed status without relying on color alone. Whitespace is significant in the original comparison. Line endings are compared as metadata and selected explicitly at export; final-newline differences remain actual content differences. The left file supplies the initial result; every changed block offers either source version. A toolbar action opens a temporary, read-only sorted JSON comparison without changing the source text or merge. Result metadata always reflects current output settings and text.",
+      "satisfies": ["BR-2", "BR-3", "BR-4", "BR-5", "BR-7", "BR-8", "BR-9", "BR-11", "SYN-1", "SYN-2"],
+      "elements": [
+        { "type": "row", "elements": [
+          { "type": "stat", "label": "Difference", "value": "1 of 2", "satisfies": ["BR-3-B"] },
+          { "type": "button", "label": "Previous difference", "goto": "comparison#second", "satisfies": ["BR-3-B"] },
+          { "type": "button", "label": "Next difference", "goto": "comparison#second", "satisfies": ["BR-3-B"] },
+          { "type": "button", "label": "Replace a file", "opens": "discard-source", "satisfies": ["BR-4-C"] },
+          { "id": "json-preview-action", "type": "button", "label": "Temporary JSON format (A-Z)", "variant": "secondary", "opens": "json-preview", "satisfies": ["BR-9-A"] }
+        ] },
+        { "type": "row", "elements": [
+          { "id": "left-source", "type": "card", "title": "LEFT - settings.json", "body": "UTF-8 | LF | 6 lines", "elements": [
+            { "id": "loaded-left-edit", "type": "button", "label": "Edit text", "opens": "paste-left", "change": "new", "satisfies": ["BR-11-A"] },
+            { "id": "loaded-left-paste", "type": "button", "label": "Paste text into LEFT", "goto": "comparison#clipboard-sources", "change": "new", "satisfies": ["BR-11-A", "BR-11-B"] },
+            { "type": "table", "columns": ["Line", "Original text"], "rows": [
+              ["1", "{"],
+              ["2", "  \"project\": \"Diffy\","],
+              [{ "badge": "3", "tone": "bad" }, "  \"theme\": \"light\","],
+              ["4", "  \"autosave\": false,"],
+              [{ "badge": "5", "tone": "bad" }, "  \"tabSize\": 2"],
+              ["6", "}"]
+            ], "satisfies": ["BR-3-A", "BR-2-C", "BR-7-A", "BR-7-B"] }
+          ] },
+          { "id": "right-source", "type": "card", "title": "RIGHT - settings.updated.json", "body": "UTF-8 | LF | 6 lines", "elements": [
+            { "id": "loaded-right-edit", "type": "button", "label": "Edit text", "opens": "paste-right", "change": "new", "satisfies": ["BR-11-A"] },
+            { "id": "loaded-right-paste", "type": "button", "label": "Paste text into RIGHT", "goto": "comparison#clipboard-sources", "change": "new", "satisfies": ["BR-11-A", "BR-11-B"] },
+            { "type": "table", "columns": ["Line", "Modified text"], "rows": [
+              ["1", "{"],
+              ["2", "  \"project\": \"Diffy\","],
+              [{ "badge": "3", "tone": "ok" }, "  \"theme\": \"dark\","],
+              ["4", "  \"autosave\": false,"],
+              [{ "badge": "5", "tone": "ok" }, "  \"tabSize\": 4"],
+              ["6", "}"]
+            ], "satisfies": ["BR-3-A", "BR-2-C", "BR-7-A", "BR-7-B"] }
+          ] }
+        ] },
+        { "type": "row", "elements": [
+          { "id": "choose-left", "type": "button", "label": "Use left for difference 1", "goto": "comparison#left-selected", "variant": "secondary", "satisfies": ["BR-4-A"] },
+          { "id": "choose-right", "type": "button", "label": "Use right for difference 1", "goto": "comparison#right-selected", "satisfies": ["BR-4-A"] }
+        ] },
+        { "type": "card", "title": "MERGED RESULT - guided mode", "body": "UTF-8 | No BOM | LF | 6 lines. Starts from the left file. Metadata updates with merge choices and output settings; empty text is zero lines.", "satisfies": ["BR-8-A", "BR-8-B"], "elements": [
+          { "type": "code", "code": "{\n  \"project\": \"Diffy\",\n  \"theme\": \"light\",\n  \"autosave\": false,\n  \"tabSize\": 2\n}" },
+          { "type": "button", "label": "Edit result freely", "goto": "manual-result", "satisfies": ["BR-4-B", "SYN-2-A"] },
+          { "type": "button", "label": "Download merged file", "opens": "export", "satisfies": ["BR-5-A"] }
+        ] },
+        { "id": "highlight-legend", "type": "text", "text": "**Highlight legend:** red line-number labels identify removed lines on the left; green line-number labels identify added lines on the right. Replacements label both sides. The implementation outlines the active difference and provides accessible added/removed descriptions. No marker column, capitalization changes, or inserted file-text markers.", "satisfies": ["BR-7-A", "BR-7-B", "BR-7-C"] }
+      ],
+      "states": [
+        { "id": "second", "label": "Second difference", "description": "Difference 2 of 2: tabSize changes from 2 to 4. In the application, the shared viewport scrolls to the changed block and focuses its controls.", "satisfies": ["BR-3-B"] },
+        { "id": "left-selected", "label": "Left version selected", "description": "Difference 1 uses the left version: theme is light. Other difference choices stay unchanged.", "satisfies": ["BR-4-A"] },
+        { "id": "right-selected", "label": "Right version selected", "description": "Difference 1 uses the right version: theme is dark. Other difference choices stay unchanged. The merged result is marked as not yet exported.", "satisfies": ["BR-4-A"] },
+        { "id": "identical", "label": "Identical files", "description": "No content differences. Both files are identical; the result can still be edited or exported. Empty files are valid and compare as zero lines, not a fabricated blank line.", "satisfies": ["BR-3-C"] },
+        { "id": "timeout", "label": "Comparison timed out", "description": "These files are too different to compare within the computation budget. Try smaller files. The last completed comparison and merged result have been preserved.", "satisfies": ["BR-6-C", "SYN-1-B"] },
+        { "id": "clipboard-sources", "label": "Text sources ready", "description": "Direct paste loads only the selected source without an editor. Pasted/pasted example: Left pasted text versus Right pasted text. Editor Apply labels the changed side Left edited text or Right edited text. The opposite source remains unchanged; files and text may be mixed. Each shows UTF-8 byte size, line breaks and line count. Normal comparison, merging, JSON preview and export work unchanged. This prototype banner illustrates source labels; the application displays actual accepted content.", "satisfies": ["BR-11-A", "BR-11-B"] },
+        { "id": "clipboard-reading", "label": "Reading clipboard", "description": "Read only the selected side's clipboard text following its button click. No text editor opens. Disable conflicting source actions while pending; retain the old comparison/result until successful completion. Timeout or stale results cannot replace work.", "satisfies": ["BR-11-A", "BR-11-C"] },
+        { "id": "clipboard-error", "label": "Clipboard denied or unavailable", "elements": [
+          { "type": "alert", "tone": "danger", "text": "Could not read clipboard text. Your sources and merged result have not changed. Allow clipboard access if supported, or choose Edit text to paste manually. No editor opens automatically.", "satisfies": ["BR-11-A", "BR-11-C"] },
+          { "type": "button", "label": "Edit text for LEFT", "opens": "paste-left", "satisfies": ["BR-11-A"] },
+          { "type": "button", "label": "Edit text for RIGHT", "opens": "paste-right", "satisfies": ["BR-11-A"] }
+        ] },
+        { "id": "clipboard-empty", "label": "No clipboard text", "description": "No text was returned by the direct read. Copy plain text or use Edit text; nothing was replaced. Use Edit text to intentionally apply an empty source.", "satisfies": ["BR-11-A", "BR-11-C"] },
+        { "id": "clipboard-invalid", "label": "Clipboard validation failed", "description": "Show the exact invalid-Unicode, binary-control, UTF-8 size or line-limit error. Do not truncate or open an editor automatically. Both sources and unsaved merge work remain unchanged.", "satisfies": ["BR-11-C"] },
+        { "id": "clipboard-confirm", "label": "Direct paste with unsaved merge", "elements": [
+          { "type": "alert", "tone": "warning", "text": "A direct paste has been read and validated, but the result has unsaved merge work. Confirm replacing the selected source before committing. This is a confirmation only, not a text editor.", "satisfies": ["BR-11-C"] },
+          { "type": "button", "label": "Review pending replacement", "opens": "confirm-clipboard", "satisfies": ["BR-11-C"] }
+        ] }
+      ]
+    },
+    {
+      "id": "manual-result",
+      "title": "Edit the merged result",
+      "change": "existing",
+      "code_ref": "src/App.tsx",
+      "description": "A full-width monospace editor supports normal browser editing and undo. The original source panes remain read-only. Export uses the exact edited result, not a regenerated guided result. Result metadata updates after every edit and output-setting change.",
+      "satisfies": ["BR-4", "BR-8", "SYN-2"],
+      "elements": [
+        { "id": "manual-mode-notice", "type": "alert", "tone": "info", "text": "Manual mode: left/right block choices are paused to protect your edits. Return to guided merge only if you want to discard manual changes.", "satisfies": ["BR-4-B", "SYN-2-B"] },
+        { "id": "result-editor", "type": "textarea", "label": "Merged text", "hint": "UTF-8 | No BOM | LF | 6 lines. Live output metadata; final newline present.", "rows": 14, "value": "{\n  \"project\": \"Diffy\",\n  \"theme\": \"dark\",\n  \"autosave\": true,\n  \"tabSize\": 4\n}\n", "satisfies": ["BR-4-B", "BR-8-A", "BR-8-B", "SYN-2-A"] },
+        { "type": "row", "elements": [
+          { "type": "button", "label": "Download merged file", "opens": "export", "satisfies": ["BR-5-A"] },
+          { "type": "button", "label": "Return to guided merge", "variant": "secondary", "opens": "discard-manual", "satisfies": ["SYN-2-B", "BR-4-C"] }
+        ] }
+      ],
+      "states": [
+        { "id": "unsaved", "label": "Not yet exported", "description": "The result contains changes not yet downloaded. Reloading or closing the tab prompts the browser's unsaved-work warning where supported.", "satisfies": ["BR-4-C"] }
+      ]
+    },
+    {
+      "id": "export",
+      "title": "Download merged file",
+      "modal": true,
+      "change": "existing",
+      "code_ref": ["src/App.tsx", "src/files.ts"],
+      "description": "Creates a UTF-8 Blob and starts a browser download. There is deliberately no filesystem write API. The browser controls its own Save As prompt and download location. Starting a download is not represented as proof that the OS finished saving it. Output-setting changes update the metadata in both result views; the temporary JSON preview never supplies export contents.",
+      "satisfies": ["BR-5", "BR-6", "BR-8", "BR-9"],
+      "elements": [
+        { "id": "output-name", "type": "input", "label": "Output filename", "value": "settings.merged.json", "required": true, "satisfies": ["BR-5-A"] },
+        { "id": "output-endings", "type": "select", "label": "Line endings", "options": ["LF (Unix / macOS)", "CRLF (Windows)"], "value": "LF (Unix / macOS)", "satisfies": ["BR-5-C", "BR-6-A", "BR-8-B"] },
+        { "id": "output-bom", "type": "checkbox", "label": "Include UTF-8 BOM", "checked": false, "satisfies": ["BR-5-C", "BR-8-B"] },
+        { "type": "text", "text": "Final newline: preserved exactly from the result. Your original files will not be overwritten.", "satisfies": ["BR-5-B", "BR-5-C"] },
+        { "type": "button", "label": "Download", "toast": "Download requested. Check your browser's download list for completion.", "close": true, "satisfies": ["BR-5-A"] },
+        { "type": "button", "label": "Cancel", "variant": "secondary", "close": true }
+      ],
+      "states": [
+        { "id": "invalid-name", "label": "Invalid output filename", "description": "Enter a non-empty filename without path separators or platform-reserved characters.", "satisfies": ["BR-6-B"] },
+        { "id": "failed", "label": "Export could not start", "description": "Could not create or start the download. Your merged text is still available; retry after resolving the browser or memory error.", "satisfies": ["BR-6-B"] }
+      ]
+    },
+    {
+      "id": "discard-manual",
+      "title": "Discard manual edits?",
+      "modal": true,
+      "change": "existing",
+      "code_ref": "src/App.tsx",
+      "satisfies": ["BR-4", "SYN-2"],
+      "elements": [
+        { "type": "alert", "tone": "warning", "text": "Returning to guided merge restores your previous block choices and discards manual changes. Download the result first if you need to keep it.", "satisfies": ["BR-4-C", "SYN-2-B"] },
+        { "type": "button", "label": "Keep editing", "variant": "secondary", "close": true, "satisfies": ["SYN-2-B"] },
+        { "type": "button", "label": "Discard manual edits", "variant": "danger", "goto": "comparison", "satisfies": ["SYN-2-B"] }
+      ]
+    },
+    {
+      "id": "discard-source",
+      "title": "Replace a source file?",
+      "modal": true,
+      "change": "existing",
+      "code_ref": "src/App.tsx",
+      "satisfies": ["BR-4"],
+      "elements": [
+        { "type": "alert", "tone": "warning", "text": "Loading another source resets the merge. Your result has changes that may not be saved. If the replacement fails validation, the current result is kept.", "satisfies": ["BR-4-C"] },
+        { "type": "button", "label": "Keep current files", "variant": "secondary", "close": true, "satisfies": ["BR-4-C"] },
+        { "type": "button", "label": "Replace source", "variant": "danger", "goto": "workspace#one-file", "satisfies": ["BR-4-C"] }
+      ]
+    },
+    {
+      "id": "json-preview",
+      "title": "Temporary JSON comparison - A-Z",
+      "modal": true,
+      "change": "existing",
+      "code_ref": ["src/App.tsx", "src/json.ts"],
+      "description": "A read-only comparison of temporary copies, not a merge transformation. Recursively sort object keys using deterministic, locale-independent alphabetical ordering and indent both inputs with two spaces. Preserve array order, primitive values, and numeric precision. Reject duplicate keys or inputs that cannot be safely normalized rather than silently dropping data. Apply the accepted input, formatted-output, and worker computation limits to this operation too. Line numbers refer to the formatted copies, not the originals. The sample controls illustrate states rather than parsing uploaded JSON in this plan.",
+      "satisfies": ["BR-9", "SYN-1"],
+      "elements": [
+        { "id": "preview-notice", "type": "alert", "tone": "info", "text": "TEMPORARY / READ-ONLY. Object keys are sorted A-Z at every depth; array order is unchanged. Original files, merge choices, manual edits, and downloads are untouched.", "satisfies": ["BR-9-A", "BR-9-B"] },
+        { "type": "row", "elements": [
+          { "id": "preview-count", "type": "stat", "label": "Formatted difference block", "value": "1 of 1", "satisfies": ["BR-9-C"] },
+          { "type": "button", "label": "Previous formatted difference", "disabled": true, "satisfies": ["BR-9-C"] },
+          { "type": "button", "label": "Next formatted difference", "disabled": true, "satisfies": ["BR-9-C"] }
+        ] },
+        { "type": "row", "elements": [
+          { "id": "json-left", "type": "table", "title": "LEFT - formatted preview", "columns": ["Preview line", "JSON"], "rows": [
+            ["1", "{"],
+            ["2", "  \"autosave\": false,"],
+            ["3", "  \"project\": \"Diffy\","],
+            [{ "badge": "4", "tone": "bad" }, "  \"tabSize\": 2,"],
+            [{ "badge": "5", "tone": "bad" }, "  \"theme\": \"light\""],
+            ["6", "}"]
+          ], "satisfies": ["BR-9-A", "BR-7-A", "BR-7-B"] },
+          { "id": "json-right", "type": "table", "title": "RIGHT - formatted preview", "columns": ["Preview line", "JSON"], "rows": [
+            ["1", "{"],
+            ["2", "  \"autosave\": false,"],
+            ["3", "  \"project\": \"Diffy\","],
+            [{ "badge": "4", "tone": "ok" }, "  \"tabSize\": 4,"],
+            [{ "badge": "5", "tone": "ok" }, "  \"theme\": \"dark\""],
+            ["6", "}"]
+          ], "satisfies": ["BR-9-A", "BR-7-A", "BR-7-B"] }
+        ] },
+        { "type": "button", "label": "Close preview - return to original comparison", "close": true, "satisfies": ["BR-9-B"] }
+      ],
+      "states": [
+        { "id": "multiple-blocks", "label": "Multiple formatted differences", "description": "When formatted inputs contain multiple separated difference blocks, enable previous/next navigation using a preview-only index. The original comparison's active block stays unchanged. In the default sample, the two changed keys become adjacent after sorting and form one difference block.", "satisfies": ["BR-9-C", "BR-9-B"] },
+        { "id": "equivalent", "label": "Equivalent JSON", "description": "No differences after temporary formatting and key sorting. Original text may still differ in spacing, key order, or final newline. No original differences or merge choices have been removed.", "satisfies": ["BR-9-A", "BR-9-B", "BR-9-C"] },
+        { "id": "invalid", "label": "Cannot format JSON", "description": "The right file is not valid JSON. Correct it outside this read-only preview or compare the original text. The comparison and merged result have not changed.", "satisfies": ["BR-9-C"] },
+        { "id": "unsafe", "label": "Unsafe to normalize", "description": "This JSON contains duplicate object keys or a value that the normalizer cannot preserve exactly. Preview refused; compare the original text instead. No content has changed.", "satisfies": ["BR-9-C"] },
+        { "id": "limit", "label": "JSON preview exceeded limits", "description": "Formatting exceeded the input/output size, depth safety, or worker time budget. Try smaller or less deeply nested JSON. The previous comparison and result remain available.", "satisfies": ["BR-9-C", "SYN-1-A", "SYN-1-B"] }
+      ]
+    },
+    {
+      "id": "paste-left",
+      "title": "Edit text - LEFT",
+      "modal": true,
+      "change": "new",
+      "description": "Edit text opens a focused editor initialized with the current LEFT source text, or empty when no source exists. Type freely, select/copy, paste with Ctrl+V / Cmd+V or the context menu, and edit before Apply. This route needs no clipboard-read permission and does not programmatically read the clipboard. The sample shows editing a previously pasted source; actual initial text always matches the chosen side. Preserve the draft on validation/comparison failure or declined replacement. Apply empty text intentionally; Cancel/Escape discards only the draft. Unsaved-merge confirmation occurs on Apply. Successful application labels the source Left edited text.",
+      "satisfies": ["BR-11"],
+      "elements": [
+        { "id": "paste-help", "type": "alert", "tone": "info", "text": "Type, copy, paste, and edit LEFT text freely, then apply or cancel. This draft starts with the current LEFT source, or empty. No clipboard-read permission is needed. Images, files, and rich formatting are not imported.", "satisfies": ["BR-11-A"] },
+        { "id": "paste-editor", "type": "textarea", "label": "LEFT source text", "placeholder": "Paste your clipboard text here...", "rows": 10, "value": "{\n  \"theme\": \"light\"\n}", "hint": "Example draft: 22 UTF-8 bytes | LF | 3 lines | no final newline. Up to 5 MiB and 50,000 lines; empty text is valid.", "satisfies": ["BR-11-A", "BR-11-B", "BR-11-C"] },
+        { "type": "button", "label": "Apply text to LEFT", "goto": "workspace#edited-left", "satisfies": ["BR-11-B", "BR-11-C"] },
+        { "type": "button", "label": "Cancel", "variant": "secondary", "close": true, "satisfies": ["BR-11-C"] }
+      ],
+      "states": [
+        { "id": "empty", "label": "Empty draft", "description": "0 UTF-8 bytes | 0 lines. Apply text to LEFT intentionally loads an empty source. It is not treated as clipboard-read failure.", "satisfies": ["BR-11-C"] },
+        { "id": "confirm-replace", "label": "Unsaved merge protection", "elements": [
+          { "type": "alert", "tone": "warning", "text": "Replace LEFT with edited text? Applying this source resets merge choices and manual edits. Your result has changes that may not be saved.", "satisfies": ["BR-11-C", "BR-4-C"] },
+          { "type": "button", "label": "Keep current work", "goto": "paste-left", "satisfies": ["BR-11-C"] },
+          { "type": "button", "label": "Replace LEFT source", "variant": "danger", "goto": "comparison#clipboard-sources", "satisfies": ["BR-11-B", "BR-11-C"] }
+        ] },
+        { "id": "validation-error", "label": "Invalid or oversized text", "description": "Cannot use LEFT text: binary control characters, invalid Unicode, more than 5 MiB in UTF-8, or over 50,000 lines. Show the exact reason. Retain the paste draft and previous sources/result.", "satisfies": ["BR-11-C"] },
+        { "id": "comparison-error", "label": "Comparison failed", "description": "Comparing this pasted text exceeded the computation budget. Reduce it and try again. The draft, previous sources, merge choices, and manual result are preserved.", "satisfies": ["BR-11-C"] }
+      ]
+    },
+    {
+      "id": "paste-right",
+      "title": "Edit text - RIGHT",
+      "modal": true,
+      "change": "new",
+      "description": "Edit text opens the same editable draft workflow for RIGHT, initialized with the current RIGHT source or empty. Type, copy, paste and modify freely; Apply replaces only RIGHT after validation and successful comparison. No clipboard-read permission is required. Cancel/Escape and failures preserve both sources/result; a declined unsaved-work prompt also preserves the draft. Successful application labels the source Right edited text. The sample illustrates editing a previously pasted source, not a hardcoded application default.",
+      "satisfies": ["BR-11"],
+      "elements": [
+        { "id": "paste-help", "type": "alert", "tone": "info", "text": "Type, copy, paste, and edit RIGHT text freely, then apply or cancel. This draft starts with the current RIGHT source, or empty. No clipboard-read permission is needed.", "satisfies": ["BR-11-A"] },
+        { "id": "paste-editor", "type": "textarea", "label": "RIGHT source text", "placeholder": "Paste your clipboard text here...", "rows": 10, "value": "{\n  \"theme\": \"dark\"\n}", "hint": "Example draft: 21 UTF-8 bytes | LF | 3 lines | no final newline. Up to 5 MiB and 50,000 lines; empty text is valid.", "satisfies": ["BR-11-A", "BR-11-B", "BR-11-C"] },
+        { "type": "button", "label": "Apply text to RIGHT", "goto": "comparison#clipboard-sources", "satisfies": ["BR-11-B", "BR-11-C"] },
+        { "type": "button", "label": "Cancel", "variant": "secondary", "close": true, "satisfies": ["BR-11-C"] }
+      ],
+      "states": [
+        { "id": "empty", "label": "Empty draft", "description": "0 UTF-8 bytes | 0 lines. Apply text to RIGHT intentionally loads an empty source.", "satisfies": ["BR-11-C"] },
+        { "id": "confirm-replace", "label": "Unsaved merge protection", "elements": [
+          { "type": "alert", "tone": "warning", "text": "Replace RIGHT with edited text? Applying this source resets merge choices and manual edits. Your result has changes that may not be saved.", "satisfies": ["BR-11-C", "BR-4-C"] },
+          { "type": "button", "label": "Keep current work", "goto": "paste-right", "satisfies": ["BR-11-C"] },
+          { "type": "button", "label": "Replace RIGHT source", "variant": "danger", "goto": "comparison#clipboard-sources", "satisfies": ["BR-11-B", "BR-11-C"] }
+        ] },
+        { "id": "validation-error", "label": "Invalid or oversized text", "description": "Cannot use RIGHT text: show the exact invalid-text or size/line-limit reason. Retain the draft and previous sources/result; UTF-8 size is measured in bytes, not character count.", "satisfies": ["BR-11-C"] },
+        { "id": "comparison-error", "label": "Comparison failed", "description": "The pasted comparison timed out. The draft and previous sources, merge choices, and manual result remain intact.", "satisfies": ["BR-11-C"] }
+      ]
+    },
+    {
+      "id": "confirm-clipboard",
+      "title": "Replace source with clipboard text?",
+      "modal": true,
+      "change": "new",
+      "description": "No editor is shown for direct Paste text. Only if the merged result has unsaved work, show this confirmation after reading and validating the clipboard snapshot. The selected side is retained throughout; LEFT below is a sample, with identical behavior and RIGHT labels for a right-side action. Declining preserves all work and discards the pending snapshot; confirming compares then atomically commits that same snapshot without reading the clipboard again.",
+      "satisfies": ["BR-11-A", "BR-11-C", "BR-4-C"],
+      "elements": [
+        { "type": "alert", "tone": "warning", "text": "Replace LEFT with clipboard text? Your merged result has unsaved changes. Replacement resets merge choices and manual edits only after a successful comparison.", "satisfies": ["BR-11-C", "BR-4-C"] },
+        { "type": "button", "label": "Keep current work", "close": true, "satisfies": ["BR-11-C"] },
+        { "type": "button", "label": "Replace LEFT source", "variant": "danger", "goto": "comparison#clipboard-sources", "satisfies": ["BR-11-B", "BR-11-C"] }
+      ]
+    }
+  ],
+  "interfaces": [
+    {
+      "id": "local-input",
+      "kind": "file",
+      "summary": "Browser File input",
+      "change": "existing",
+      "code_ref": ["src/components/FileCard.tsx", "src/files.ts"],
+      "description": "Native file inputs and pane drop handlers feed the same validation path. Decode with fatal UTF-8 validation, reject NUL/binary control content, extract BOM and line-ending metadata, and only commit a replacement after a successful comparison. No network request contains source contents.",
+      "format": "UTF-8 with optional BOM; LF, CRLF, or CR line endings",
+      "satisfies": ["BR-1-B", "BR-2-A", "BR-2-B", "BR-2-C", "BR-6-A", "BR-6-B", "SYN-1-A"]
+    },
+    {
+      "id": "local-output",
+      "kind": "file",
+      "summary": "Merged UTF-8 download",
+      "change": "existing",
+      "code_ref": "src/files.ts",
+      "description": "Validate the output filename, encode the exact result using the selected newline and BOM settings, and create a browser Blob download. No direct write permissions are requested; source files cannot be overwritten by the app. A download request cannot prove disk completion, so warnings remain conservative.",
+      "format": "UTF-8 text",
+      "satisfies": ["BR-5-A", "BR-5-B", "BR-5-C"]
+    },
+    {
+      "id": "local-start",
+      "kind": "cli",
+      "command": "npm run dev",
+      "summary": "Start the local app",
+      "change": "existing",
+      "code_ref": "package.json",
+      "description": "Vite binds only to localhost. npm install is needed once; the app has no hosted API, analytics, CDN fonts, or runtime remote dependencies.",
+      "examples": [
+        { "title": "Development", "command": "npm install && npm run dev", "output": ["Open the localhost URL printed by Vite."] },
+        { "title": "Production preview", "command": "npm run build && npm run preview", "output": ["Open the localhost URL printed by Vite."] }
+      ],
+      "satisfies": ["BR-1-A", "BR-1-B"]
+    },
+    {
+      "id": "clipboard-input",
+      "kind": "other",
+      "summary": "Direct clipboard read and editable text input",
+      "change": "new",
+      "description": "Two explicit entry paths: Edit text opens a textarea seeded from the chosen side; typing/copying/pasting needs no programmatic clipboard-read permission. Paste text into LEFT/RIGHT calls navigator.clipboard.readText() directly within that button's user gesture, before awaiting any confirmation. Requires a secure context (localhost qualifies), an available API, and browser permission/user activation. Never read passively or on editor open, and never write clipboard content automatically. Handle denied/unavailable/read-failed states explicitly, leave sources/result intact, and suggest Edit text without auto-opening it. An empty read reports no text loaded; intentional empty source is applied via Edit text. Validate Unicode and exact UTF-8 byte/line bounds, then if needed confirm unsaved replacement using that validated snapshot, without rereading. Serialize source operations, disable conflicting controls while reading/comparing, bound the read wait, and ignore stale results after cancellation/timeout so late clipboard promises cannot overwrite work. Both routes reuse source metadata, newline normalization, worker comparison and atomic commit. Label sources Left/Right pasted text or edited text and use safe separate output names, never invented paths. Clipboard APIs provide text, not the original file encoding; textarea line endings may be normalized. Treat all input as inert text, never execute markup. No uploads, persistence, or background clipboard access.",
+      "satisfies": ["BR-11-A", "BR-11-B", "BR-11-C", "BR-1-B"]
+    }
+  ],
+  "flows": [
+    {
+      "id": "compare-flow",
+      "title": "Validate before replacing the current comparison",
+      "kind": "sequence",
+      "change": "changed",
+      "code_ref": "src/App.tsx",
+      "description": "Extend the existing atomic file-replacement flow to validated pasted text; keep the prior sources/result until the worker succeeds.",
+      "satisfies": ["BR-2", "BR-3", "BR-4", "BR-6", "BR-11", "SYN-1"],
+      "participants": ["User", "Browser UI", "File reader", "Diff worker"],
+      "steps": [
+        { "from": "User", "to": "Browser UI", "label": "Open/drop a source file or apply pasted text to either side", "satisfies": ["BR-2-A", "BR-2-B", "BR-11-A", "BR-11-B"] },
+        { "from": "Browser UI", "to": "User", "label": "Confirm replacement if merge has unsaved changes", "satisfies": ["BR-4-C"] },
+        { "from": "Browser UI", "to": "File reader", "label": "Check size, decode UTF-8, validate text and line count", "satisfies": ["BR-6-A", "BR-6-B", "SYN-1-A"] },
+        { "from": "File reader", "to": "Diff worker", "label": "Compare normalized content with a two-second computation budget", "satisfies": ["BR-6-C", "SYN-1-B"] },
+        { "from": "Diff worker", "to": "Browser UI", "label": "Return aligned rows and deterministic merge blocks, or explicit error", "reply": true, "satisfies": ["BR-3-A", "BR-3-C"] },
+        { "from": "Browser UI", "to": "User", "label": "Commit validated comparison; otherwise keep previous sources and result", "satisfies": ["BR-2-C", "BR-6-B", "BR-6-C"] }
+      ]
+    },
+    {
+      "id": "merge-flow",
+      "title": "Compose, optionally edit, and export",
+      "kind": "state",
+      "change": "existing",
+      "code_ref": "src/App.tsx",
+      "satisfies": ["BR-4", "BR-5", "SYN-2"],
+      "initial": "guided",
+      "states": ["guided", "manual", "confirm-discard", "export-options"],
+      "transitions": [
+        { "from": "guided", "to": "guided", "on": "Use left / Use right", "effect": "Replace only the selected source difference block.", "satisfies": ["BR-4-A"] },
+        { "from": "guided", "to": "manual", "on": "Edit result freely", "effect": "Snapshot the guided text; suspend block controls.", "satisfies": ["BR-4-B", "SYN-2-A"] },
+        { "from": "manual", "to": "confirm-discard", "on": "Return to guided", "guard": "Manual text differs from guided output", "satisfies": ["SYN-2-B"] },
+        { "from": "confirm-discard", "to": "manual", "on": "Keep editing", "effect": "Preserve manual changes.", "satisfies": ["SYN-2-B"] },
+        { "from": "confirm-discard", "to": "guided", "on": "Discard", "effect": "Restore guided block choices.", "satisfies": ["BR-4-C", "SYN-2-B"] },
+        { "from": "guided", "to": "export-options", "on": "Download", "satisfies": ["BR-5-A"] },
+        { "from": "manual", "to": "export-options", "on": "Download", "satisfies": ["BR-5-A"] },
+        { "from": "export-options", "to": "manual", "on": "Download or cancel", "effect": "Preserve the exact result; return to whichever mode opened the dialog.", "satisfies": ["BR-5-B", "BR-5-C"] }
+      ]
+    },
+    {
+      "id": "paste-flow",
+      "title": "Edit, validate, and apply one source",
+      "kind": "sequence",
+      "change": "new",
+      "satisfies": ["BR-11"],
+      "participants": ["User", "Paste dialog", "Source validation", "Diff worker", "Workspace"],
+      "steps": [
+        { "from": "User", "to": "Paste dialog", "label": "Choose Edit text on LEFT or RIGHT; initialize from that source (or empty); type, copy, paste and edit", "satisfies": ["BR-11-A"] },
+        { "from": "User", "to": "Paste dialog", "label": "Apply the draft or Cancel without changing the workspace", "satisfies": ["BR-11-C"] },
+        { "from": "Paste dialog", "to": "User", "label": "Confirm source replacement only if merge work is unsaved; decline keeps draft and work", "satisfies": ["BR-11-C"] },
+        { "from": "Paste dialog", "to": "Source validation", "label": "Validate text, UTF-8 bytes, line count and metadata; allow intentional empty text", "satisfies": ["BR-11-B", "BR-11-C"] },
+        { "from": "Source validation", "to": "Diff worker", "label": "Compare new source against the unchanged opposite side when present", "satisfies": ["BR-11-B", "BR-11-C"] },
+        { "from": "Diff worker", "to": "Workspace", "label": "Atomically commit source/comparison on success; preserve all previous state on failure", "reply": true, "satisfies": ["BR-11-B", "BR-11-C"] }
+      ]
+    },
+    {
+      "id": "direct-paste-flow",
+      "title": "Read clipboard and load a source without an editor",
+      "kind": "sequence",
+      "change": "new",
+      "satisfies": ["BR-11"],
+      "participants": ["User", "Source panel", "Browser clipboard", "Source validation", "Diff worker"],
+      "steps": [
+        { "from": "User", "to": "Source panel", "label": "Click Paste text into LEFT/RIGHT; retain selected side and start one source operation", "satisfies": ["BR-11-A"] },
+        { "from": "Source panel", "to": "Browser clipboard", "label": "Call readText within this user gesture before any asynchronous confirmation; no text editor", "satisfies": ["BR-11-A"] },
+        { "from": "Browser clipboard", "to": "Source panel", "label": "Return text, or explicit denied/unavailable/failed/empty result; bound waiting and ignore late reads", "reply": true, "satisfies": ["BR-11-A", "BR-11-C"] },
+        { "from": "Source panel", "to": "Source validation", "label": "Validate Unicode, UTF-8 bytes and line bounds; failures preserve work and show errors", "satisfies": ["BR-11-B", "BR-11-C"] },
+        { "from": "Source panel", "to": "User", "label": "Only if merged work is unsaved, confirm replacement using the validated snapshot; decline preserves all work", "satisfies": ["BR-11-C"] },
+        { "from": "Source panel", "to": "Diff worker", "label": "Compare against the unchanged opposite side if present; never reread the clipboard", "satisfies": ["BR-11-B", "BR-11-C"] },
+        { "from": "Diff worker", "to": "Source panel", "label": "On success atomically commit the chosen source/comparison; on failure retain all old sources/result", "reply": true, "satisfies": ["BR-11-B", "BR-11-C"] }
+      ]
+    }
+  ],
+  "components": [
+    { "id": "browser-ui", "name": "Local browser workspace", "kind": "frontend", "tech": "React, TypeScript, Vite; local bundled styles and icons", "change": "changed", "code_ref": ["src/App.tsx", "src/components/FileCard.tsx", "src/components/Dialog.tsx"], "description": "Add distinct Edit text and direct Paste text into LEFT/RIGHT controls to both empty and loaded source cards. Edit opens a draft seeded from the selected source; direct paste reads text on click with no editor. Show pending/denied/unavailable/empty/invalid states explicitly; suggest Edit text without auto-opening it on read failure. Restore focus on editor close and announce errors. Both entry paths share validation, unsaved-work protection and atomic commit, resetting merge/manual/preview state only after success. Prevent conflicting operations and stale clipboard promises from changing work. Preserve existing pickers, drop zones, highlights, result metadata, manual merge editing, JSON preview and download.", "depends_on": ["file-codec", "diff-worker", "merge-model", "json-normalizer"], "satisfies": ["BR-1", "BR-2", "BR-3", "BR-4", "BR-5", "BR-6", "BR-7", "BR-8", "BR-9", "BR-11"] },
+    { "id": "file-codec", "name": "File and pasted-text validation and export", "kind": "library", "tech": "File API, TextDecoder, TextEncoder, Blob", "change": "changed", "code_ref": "src/files.ts", "description": "Reuse existing UTF-8 validation, metadata, bounds, newline/BOM and filename helpers for pasted sources. Add a string-to-source entry point with well-formed Unicode checks and UTF-8 byte measurement, side-specific display labels, and safe default export naming. Measure actual pasted text, not its character count; never silently truncate. Textarea values may normalize CR/CRLF to LF, so report the accepted text's actual line endings rather than claiming the original clipboard bytes or encoding were detected. Pasted text is UTF-8 without an inferred file BOM; no clipboard text is silently stripped.", "satisfies": ["BR-5", "BR-6", "BR-11-B", "BR-11-C", "SYN-1"] },
+    { "id": "diff-worker", "name": "Bounded diff engine", "kind": "worker", "tech": "Web Worker, diff package, @tanstack/react-virtual", "change": "existing", "code_ref": ["src/diff.ts", "src/compare.worker.ts", "src/worker.ts", "src/components/DiffView.tsx"], "description": "Compute line changes off the main thread, pair removed/added runs into aligned blocks, report unchanged/changed line rows, and preserve final-newline differences. Terminate stale requests and guard timeouts.", "satisfies": ["BR-3", "BR-6-C", "SYN-1"] },
+    { "id": "merge-model", "name": "Deterministic merge composition", "kind": "library", "tech": "Pure TypeScript functions and React state", "change": "existing", "code_ref": ["src/diff.ts", "src/App.tsx"], "description": "Compose unchanged segments and selected left/right blocks without fuzzy matching. Manual mode is explicit and cannot be overwritten by background recomputation. Derive line counts from the current result (empty text is zero; a terminating newline is not an extra content line) and encoding/BOM/line-ending labels from output settings.", "satisfies": ["BR-4", "BR-8", "SYN-2"] },
+    { "id": "json-normalizer", "name": "Temporary JSON normalizer", "kind": "library", "tech": "Bounded worker-side lossless JSON parsing and deterministic formatting", "change": "existing", "code_ref": "src/json.ts", "description": "Normalize temporary copies only: use a lossless parse tree to preserve numeric literals, reject duplicate keys, sort object entries recursively by locale-independent ordinal key order, preserve arrays and primitive values, and format with two-space indentation. Do not rely on JavaScript object enumeration, which reorders integer-like keys. Enforce input, expanded-output, nesting, and time bounds. Feed the copies to the diff worker with independent preview state; never replace the source or merge model.", "depends_on": ["diff-worker"], "satisfies": ["BR-9-A", "BR-9-B", "BR-9-C", "SYN-1"] }
+  ],
+  "decisions": [
+    { "id": "platform", "title": "Local browser rather than a desktop package", "status": "accepted", "chosen": "Browser app on localhost; installable PWA in a later release", "rationale": "Explicit user choice. Avoid desktop packaging and filesystem write permissions. The approved review adds PWA installation as BR-10, explicitly deferred from this prototype; a later release needs a manifest, icons, supported-browser installation, standalone launch, and a private offline app-shell cache.", "options": [{ "name": "Browser app on localhost; installable PWA later", "pros": ["No installer needed for the prototype", "Local processing", "Later standalone installation"], "cons": ["Browser controls download destination", "PWA lifecycle and offline caching remain later-release work"] }], "satisfies": ["BR-1", "BR-10"] },
+    { "id": "merge-mode", "title": "Two-file guided merge with explicit manual mode", "status": "accepted", "chosen": "Guided choices, then free editing", "rationale": "The user explicitly accepted separate modes in the approved review on 2026-11-09. An explicit manual phase avoids corrupting arbitrary edits when source hunk offsets no longer match.", "options": [{ "name": "Guided choices, then free editing", "pros": ["Deterministic output", "No silent manual-edit loss"], "cons": ["Return to guided choices requires resetting manual edits"] }], "satisfies": ["BR-4", "SYN-2"] },
+    { "id": "export-method", "title": "Separate download, not source overwrite", "status": "accepted", "chosen": "Browser download", "rationale": "Confirmed scope. Source File objects are read-only; user-controlled browser download settings determine the destination.", "options": [{ "name": "Browser download", "pros": ["Cross-browser", "No source write access"], "cons": ["No reliable disk-completion or download-cancel callback"] }], "satisfies": ["BR-5"] },
+    { "id": "paste-method", "title": "Separate Edit text and direct Paste text buttons", "status": "accepted", "chosen": "Both controls on both sides", "rationale": "User-directed correction in the review of build 2026-11-09T14:55:07.019Z: rename the editable dialog action Edit text and keep Paste text into LEFT/RIGHT for direct clipboard loading without a text box. Direct read may require browser permission; failures show guidance, not an automatic editor. The revised plan was approved without further comments in the review of build 2026-11-09T15:02:52.515Z.", "options": [{ "name": "Both controls on both sides", "pros": ["Direct loading without a text editor", "Separate editable draft workflow", "Manual paste remains usable without clipboard-read permission"], "cons": ["Additional controls", "Direct read is subject to browser security and permission restrictions"] }], "satisfies": ["BR-11-A", "BR-11-C"] }
+  ],
+  "open_questions": [
+    { "id": "q-limits", "question": "Are 5 MiB and 50,000 lines per file sufficient for the first version?", "priority": "medium", "options": ["Accept these initial limits", "Change the limits"], "related": ["SYN-1", "BR-6"], "answer": "Accept these initial limits" },
+    { "id": "q-manual", "question": "Is the explicit guided-to-manual merge workflow acceptable?", "priority": "medium", "options": ["Accept separate modes", "Require interleaved manual edits and hunk choices"], "related": ["SYN-2", "BR-4"], "answer": "Accept separate modes" }
+  ],
+  "risks": [
+    { "id": "pathological-diff", "risk": "Highly dissimilar files can cause expensive diff computation even below byte limits.", "likelihood": "medium", "impact": "high", "mitigation": "Use a bounded diff algorithm in a terminable worker, keep the old comparison until success, and virtualize rows.", "satisfies": ["BR-6-C", "SYN-1"] },
+    { "id": "encoding", "risk": "Legacy encodings, binary content, and line-ending normalization could corrupt an exported file if silently accepted.", "likelihood": "medium", "impact": "high", "mitigation": "Fatal UTF-8 decoding, binary checks, visible source metadata, explicit output settings, and exact final-newline tests.", "satisfies": ["BR-5-C", "BR-6"] },
+    { "id": "download-status", "risk": "Browsers do not report whether a requested download was ultimately saved or canceled.", "likelihood": "high", "impact": "medium", "mitigation": "Say Download requested, keep the result intact, and do not clear unsaved-work protection solely on a download click.", "satisfies": ["BR-4-C", "BR-5"] },
+    { "id": "json-fidelity", "risk": "Naive JSON parsing can lose numeric precision or duplicate keys; formatting can expand input size or obscure original-text changes.", "likelihood": "medium", "impact": "high", "mitigation": "Use lossless normalization with explicit duplicate-key errors, bound processing and expanded output, label the view temporary/read-only, and keep preview state and export contents separate.", "satisfies": ["BR-9", "SYN-1"] },
+    { "id": "clipboard-fidelity", "risk": "Browser paste may normalize line endings; character limits are not UTF-8 byte limits. Non-text clipboard data and failed replacements could otherwise silently lose content or merge work.", "likelihood": "medium", "impact": "high", "mitigation": "Accept plain text only, report accepted text metadata without claiming original clipboard encoding, preserve whitespace/case/final newline, validate Unicode and actual UTF-8 bytes without truncation, and commit only after successful validation/comparison. Show unsupported-content guidance and retain drafts/errors and old work.", "satisfies": ["BR-11-B", "BR-11-C"] },
+    { "id": "clipboard-access", "risk": "Direct clipboard reads can be denied, unavailable or pending; awaiting a replacement dialog before the read may lose browser user activation, and late reads could overwrite newer work.", "likelihood": "high", "impact": "medium", "mitigation": "Read directly in the button gesture on secure localhost before awaiting confirmation. Bound waiting, serialize operations and ignore stale results. Confirm unsaved replacement using the validated snapshot. Show exact read failures and suggest the independent Edit text action without automatically opening it. Successful empty reads never silently replace a source.", "satisfies": ["BR-11-A", "BR-11-C"] }
+  ],
+  "milestones": [
+    { "id": "m-input", "title": "Local shell and validated inputs", "includes": ["workspace", "local-input", "local-start", "file-codec"] },
+    { "id": "m-compare", "title": "Highlighted comparison, JSON preview, and merge metadata", "includes": ["comparison", "manual-result", "json-preview", "json-normalizer", "diff-worker", "merge-model", "compare-flow", "merge-flow"] },
+    { "id": "m-export", "title": "Safe export and end-to-end verification", "includes": ["export", "local-output", "discard-manual", "discard-source"] },
+    { "id": "m-paste", "title": "Implemented: editable and direct clipboard inputs", "description": "Two controls on each side, editable drafts and direct reads, with shared validation/atomic replacement. Verification covers permissions, failures, file/text interoperability, fidelity, cancellation, privacy and unsaved guards.", "includes": ["paste-left", "paste-right", "confirm-clipboard", "clipboard-input", "paste-flow", "direct-paste-flow", "browser-ui", "file-codec"] },
+    { "id": "m-pwa-later", "title": "Later release: installable private PWA (deferred)", "target": "After the first prototype; not scheduled", "description": "Deferred BR-10: manifest and icons, standalone installation, and an offline app shell without caching user file contents.", "includes": [] }
+  ],
+  "verification": [
+    { "id": "v-local", "title": "Local startup and privacy", "type": "e2e", "given": "Installed local dependencies", "when": "Start the app and compare two files", "then": "The app works on localhost with no file-content network requests.", "satisfies": ["BR-1-A", "BR-1-B"] },
+    { "id": "v-load", "title": "Both entry methods", "type": "e2e", "given": "Two UTF-8 fixtures", "when": "Load each pane using its picker and via drag-and-drop, and cancel a picker", "then": "Filenames and text match the intended sides; canceling preserves state; the page does not navigate.", "satisfies": ["BR-2-A", "BR-2-B", "BR-2-C"] },
+    { "id": "v-diff", "title": "Diff boundaries and alignment", "type": "unit", "given": "Fixtures with additions, removals, replacements, repeated lines, blank text, and missing final newlines", "when": "Build comparison rows and navigate changes", "then": "Line numbers, change groups, counts, and navigation are correct, including identical and empty files.", "satisfies": ["BR-3-A", "BR-3-B", "BR-3-C"] },
+    { "id": "v-merge", "title": "Exact merge and manual edits", "type": "e2e", "given": "Multiple separated changes", "when": "Choose different sides, enter manual mode, edit, and cancel discard", "then": "Only chosen blocks change; entry to manual mode preserves text; canceled discard preserves edits; disabled hunk controls cannot overwrite manual text.", "satisfies": ["BR-4-A", "BR-4-B", "BR-4-C", "SYN-2-A", "SYN-2-B"] },
+    { "id": "v-export", "title": "Export bytes and source safety", "type": "unit", "given": "Results with and without a final newline", "when": "Encode with LF/CRLF and BOM on/off and validate output filenames", "then": "Export bytes match the settings exactly; no source write API is invoked.", "satisfies": ["BR-5-A", "BR-5-B", "BR-5-C", "BR-6-A"] },
+    { "id": "v-errors", "title": "Invalid inputs preserve the current result", "type": "e2e", "given": "A valid comparison with unsaved merge changes", "when": "Attempt to load invalid UTF-8, binary, unreadable, oversized files or trigger a timeout", "then": "An explicit error appears, the old comparison and result remain, and the UI responds.", "satisfies": ["BR-6-B", "BR-6-C", "SYN-1-A", "SYN-1-B"] },
+    { "id": "v-highlights", "title": "Colored line numbers without altering file text", "type": "manual", "given": "Added, removed, and replaced lines with mixed-case keys and values in both original and sorted JSON comparisons", "when": "Navigate difference blocks and inspect accessible line descriptions", "then": "Only changed line numbers receive red/green labels; no marker column exists. Replacements label both sides, accessible descriptions identify added/removed status, and the active block has an extra outline. Source text retains its original capitalization, including theme, light, dark, and tabSize; no text-transform styling is applied to file contents.", "satisfies": ["BR-7-A", "BR-7-B", "BR-7-C"] },
+    { "id": "v-result-metadata", "title": "Live result metadata", "type": "e2e", "given": "Guided and manual results, including empty text and a result with a final newline", "when": "Apply choices, add/remove lines, and change BOM and newline settings", "then": "Both result views show current UTF-8/BOM, output line endings, and accurate line counts; an empty result has zero lines and a final newline does not add a phantom line.", "satisfies": ["BR-8-A", "BR-8-B"] },
+    { "id": "v-json-preview", "title": "Safe temporary alphabetical JSON comparison", "type": "e2e", "given": "Nested JSON with differing indentation, reordered keys including numeric-like keys, arrays, large numeric literals, and semantic changes", "when": "Open the sorted preview, navigate its differences, and close it", "then": "Keys use deterministic recursive A-Z order, arrays and numeric values are preserved, formatting-only differences disappear, preview counts are independent, and original source text, active difference, merge choices, edits, and export bytes remain unchanged.", "satisfies": ["BR-9-A", "BR-9-B", "BR-9-C"] },
+    { "id": "v-json-errors", "title": "JSON errors and expansion bounds", "type": "unit", "given": "Invalid JSON, duplicate keys, deeply nested inputs, and formatting that expands beyond the accepted limits", "when": "Request temporary JSON formatting", "then": "An actionable error is returned within the worker budget without corrupting values or replacing the comparison or merged result.", "satisfies": ["BR-9-C", "SYN-1-A", "SYN-1-B"] },
+    { "id": "v-paste-entry", "title": "Edit text independently on both sides", "type": "e2e", "given": "Empty panels and a loaded file/text comparison; clipboard-read permission denied or API unavailable", "when": "Choose Edit text on each side, type/copy/paste/edit the draft, then Apply, Cancel or Escape", "then": "Both empty and loaded panels have separate Edit text and Paste text controls. Editors initialize from the selected side or empty, not the opposite source. No programmatic clipboard read occurs. Apply loads only the chosen side; Cancel/Escape preserves work and restores focus. Invalid/non-text paste shows guidance.", "satisfies": ["BR-11-A", "BR-11-C"] },
+    { "id": "v-direct-paste", "title": "Direct clipboard loading without a text editor", "type": "e2e", "given": "Both empty/loaded sides and clipboard text; supported, denied, unavailable, rejected, empty, non-text and pending clipboard-read scenarios", "when": "Click Paste text into LEFT/RIGHT, accept/decline unsaved-work confirmation, or let a read time out and later resolve", "then": "A single read starts in that button gesture before confirmation; no editor opens. Successful nonempty text loads only the selected side after validation/comparison. Confirmation uses the same snapshot with no reread. Failure/empty/timeout leaves all work unchanged and gives explicit guidance to use Edit text, never auto-opening it. Late reads cannot commit; no background reads or automatic clipboard writes occur.", "satisfies": ["BR-11-A", "BR-11-B", "BR-11-C"] },
+    { "id": "v-paste-roundtrip", "title": "Pasted sources compare, merge, preview and export", "type": "e2e", "given": "Pasted/pasted, file/pasted and pasted/file pairs with JSON, Unicode, tabs, leading/trailing whitespace, mixed capitalization and optional final newlines", "when": "Apply the sources, navigate differences, choose merge blocks, edit manually, open/close JSON preview, and download", "then": "Labels distinguish pasted sources; actual UTF-8 byte/line metadata is shown. Content and final-newline presence match accepted text under documented newline normalization; comparison/merge/export behave like file inputs, without network uploads or persistence. Safe default download naming does not imply a source path.", "satisfies": ["BR-11-B", "BR-1-B"] },
+    { "id": "v-paste-bounds", "title": "Pasted-text validation and atomic replacement", "type": "unit", "given": "Empty text, multibyte Unicode at 5,242,880 UTF-8 bytes and one byte over, 50,000 lines and 50,001 lines, invalid surrogate text, binary controls, and an existing edited result", "when": "Validate/apply each draft, decline replacement, or simulate a worker failure/timeout", "then": "Exact limits and intentional empty text succeed; invalid/over-limit text fails explicitly without truncation. Declined replacement and every failure retain the draft, both old sources, merge choices and manual edits. Successful replacement resets merge state only after comparison succeeds.", "satisfies": ["BR-11-C", "SYN-1-A", "SYN-1-B"] }
+  ]
+}
